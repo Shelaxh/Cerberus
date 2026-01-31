@@ -1,13 +1,16 @@
 import sys
+import os
 from rich.console import Console
 from rich.prompt import Prompt, IntPrompt
 from rich.panel import Panel
 from rich.table import Table
 from rich import box
-from core.banner import print_banner, simulated_loading, BLOOD_RED, BRIGHT_RED
+from rich.layout import Layout
+from rich.align import Align
+from rich.text import Text
+from core.banner import print_banner, simulated_loading, BLOOD_RED, BRIGHT_RED, print_section_header
 from core.key_manager import KeyManager
-from core.utils import secure_wipe, get_all_files, secure_shred
-from core.stego import hide_data_in_image, extract_data_from_image
+from core.transfer import LocalWebPortal
 
 console = Console()
 
@@ -20,27 +23,56 @@ class CerberusMenu:
         while True:
             print_banner()
             
-            table = Table(box=box.SIMPLE, show_header=False, expand=True, border_style=BLOOD_RED)
-            table.add_column("Option", style=f"bold {BRIGHT_RED}", width=4)
-            table.add_column("Description", style="white")
+            dashboard = Table.grid(expand=True, padding=(0, 2))
+            dashboard.add_column("Left", ratio=1)
+            dashboard.add_column("Right", ratio=1)
             
-            options = [
-                ("1", "🔒 Encrypt File/Directory"),
-                ("2", "🔓 Decrypt File/Directory"),
-                ("3", "🗝️  Manage Keys"),
-                ("4", "🛠️  Tools (Wipe, Hash, Stego)"),
-                ("5", "❓ System Status"),
-                ("0", "🚪 Exit")
-            ]
+            # --- Columna izquierda: CRYPTO & SECURITY ---
+            crypto_table = Table(box=box.SIMPLE, show_header=False, expand=True, border_style=BLOOD_RED)
+            crypto_table.add_row("[bold white]1.[/bold white]", "[cyan]Encrypt Data[/cyan]")
+            crypto_table.add_row("[bold white]2.[/bold white]", "[cyan]Decrypt Data[/cyan]")
+            crypto_table.add_row("[bold white]3.[/bold white]", "[cyan]Key Management[/cyan]")
             
-            for key, desc in options:
-                table.add_row(key, desc)
-                
-            console.print(table)
+            security_table = Table(box=box.SIMPLE, show_header=False, expand=True, border_style=BLOOD_RED)
+            security_table.add_row("[bold white]4.[/bold white]", "[red]Tools (Wipe/Hash)[/red]")
+            security_table.add_row("[bold white]5.[/bold white]", "[green]Exfiltration (Local)[/green]")
+            
+            left_grid = Table.grid()
+            left_grid.add_row(Panel(crypto_table, title="[bold white]CRYPTOGRAPHY[/bold white]", border_style=BLOOD_RED))
+            left_grid.add_row(Panel(security_table, title="[bold white]OPERATIONS[/bold white]", border_style=BLOOD_RED))
+            
+            left_panel = Panel(
+                Align.center(left_grid),
+                border_style=BLOOD_RED,
+                title="[bold red]MODULES[/bold red]"
+            )
+
+            # --- Columna derecha: SYSTEM STATUS ---
+            user = os.getlogin()
+            cwd = os.getcwd()
+            
+            status_text = Text()
+            status_text.append(f"USER: {user}\n", style="bold green")
+            status_text.append(f"PATH: {cwd}\n", style="dim white")
+            status_text.append(f"KEYS: {len(list(self.km.public_dir.glob('*')))}\n", style="yellow")
+            status_text.append(f"\n[SYSTEM ONLINE]", style="bold green blink")
+            
+            right_panel = Panel(
+                Align.center(status_text, vertical="middle"),
+                border_style=BLOOD_RED,
+                title="[bold red]SYSTEM STATUS[/bold red]",
+                height=12 
+            )
+            
+            # Dashboard
+            dashboard.add_row(left_panel, right_panel)
+            console.print(dashboard)
+            
+            console.print(Align.center("[dim]Press [0] to Exit | Select Option [1-5][/dim]"))
             console.print(f"\n[{BRIGHT_RED}]root@cerberus:~#[/{BRIGHT_RED}] ", end="")
             
             try:
-                choice = IntPrompt.ask("", choices=[str(i) for i in range(6)], show_choices=False, show_default=False)
+                choice = IntPrompt.ask("", choices=[str(i) for i in range(7)], show_choices=False, show_default=False)
             except KeyboardInterrupt:
                 sys.exit(0)
                 
@@ -55,41 +87,49 @@ class CerberusMenu:
             elif choice == 4:
                 self.tools_menu()
             elif choice == 5:
-                # Llama al comando 'status' del CLI original
-                from cerberus import status
-                self.ctx.invoke(status)
-                Prompt.ask("\nPress Enter to continue")
+                self.run_portal()
+            elif choice == 6:
+                pass
 
-    def encrypt_menu(self):
-        console.print(f"\n[{BRIGHT_RED}]>> ENCRYPT MODE <<[/{BRIGHT_RED}]")
-        input_path = Prompt.ask("Input file/folder path") # Limpiar comillas si el usuario arruina el copy paste
-        input_path = input_path.strip('"\'')
+    def run_portal(self):
+        print_section_header("LOCAL EXFILTRATION PORTAL")
+        file_path = Prompt.ask("File to share").strip('"\'')
+        if not os.path.exists(file_path):
+            console.print("[red]File not found.[/red]")
+            Prompt.ask("Enter to return")
+            return
         
-        # Listar llaves disponibles
+        portal = LocalWebPortal()
+        portal.start_server(file_path)
+        
+    def encrypt_menu(self):
+        print_section_header("ENCRYPTION ENGINE")
+        input_path = Prompt.ask("Input file/folder path").strip('"\'')
+        
         keys = list(self.km.public_dir.glob("*_public.pem"))
         if not keys:
             console.print("[red]No public keys found! Generate one first.[/red]")
-            input("Enter to continue...")
+            Prompt.ask("Enter to return")
             return
 
-        console.print("[cyan]Available Public Keys:[/cyan]")
+        # Simple list for keys
+        console.print("[cyan]Select Recipient Key:[/cyan]")
         for i, k in enumerate(keys):
             console.print(f"{i+1}. {k.name}")
             
-        key_idx = IntPrompt.ask("Select Key", choices=[str(i+1) for i in range(len(keys))])
+        key_idx = IntPrompt.ask("Select", choices=[str(i+1) for i in range(len(keys))])
         selected_key = str(keys[key_idx-1])
         
-        # Llamar al comando encrypt CLI
         from cerberus import encrypt
-        simulated_loading("INITIALIZING ENCRYPTION ENGINE")
+        simulated_loading("ENCRYPTING")
         try:
             self.ctx.invoke(encrypt, input=input_path, key=selected_key)
         except SystemExit:
-            pass # Click lanza SystemExit al terminar
+            pass
         Prompt.ask("\nPress Enter to continue")
 
     def decrypt_menu(self):
-        console.print(f"\n[{BRIGHT_RED}]>> DECRYPT MODE <<[/{BRIGHT_RED}]")
+        print_section_header("DECRYPTION ENGINE")
         input_path = Prompt.ask("Input file path (encrypted)").strip('"\'')
         
         keys = list(self.km.private_dir.glob("*_private.pem"))
@@ -97,11 +137,11 @@ class CerberusMenu:
             console.print("[red]No private keys found![/red]")
             return
 
-        console.print("[cyan]Available Private Keys:[/cyan]")
+        console.print("[cyan]Select Private Key:[/cyan]")
         for i, k in enumerate(keys):
             console.print(f"{i+1}. {k.name}")
             
-        key_idx = IntPrompt.ask("Select Key", choices=[str(i+1) for i in range(len(keys))])
+        key_idx = IntPrompt.ask("Select", choices=[str(i+1) for i in range(len(keys))])
         selected_key = str(keys[key_idx-1])
         
         password = Prompt.ask("Key Password", password=True)
@@ -115,7 +155,7 @@ class CerberusMenu:
         Prompt.ask("\nPress Enter to continue")
 
     def keys_menu(self):
-        console.print(f"\n[{BRIGHT_RED}]>> KEY MANAGEMENT <<[/{BRIGHT_RED}]")
+        print_section_header("KEY MANAGEMENT")
         console.print("1. Generate New Keypair")
         console.print("2. List Keys")
         console.print("0. Back")
@@ -144,34 +184,29 @@ class CerberusMenu:
             Prompt.ask("\nPress Enter to continue")
 
     def tools_menu(self):
-        console.print(f"\n[{BRIGHT_RED}]>> TOOLS <<[/{BRIGHT_RED}]")
+        print_section_header("SECURITY TOOLS")
         console.print("1. Wipe File (Basic)")
         console.print("2. Shred File (DoD Secure)")
         console.print("3. Calculate Hash")
-        console.print("4. Steganography (Hide .cerb in .png)")
-        console.print("5. Extract from Image")
+        console.print("4. Steganography")
         console.print("0. Back")
         
-        choice = IntPrompt.ask("Select", choices=["0", "1", "2", "3", "4", "5"])
+        choice = IntPrompt.ask("Select", choices=["0", "1", "2", "3", "4"])
         
         if choice == 1:
             from cerberus import wipe
-            f = Prompt.ask("File to wipe").strip('"\'')
-            if Prompt.ask("Are you sure?", choices=["y", "n"]) == "y":
-                passes = IntPrompt.ask("Passes", default=3)
-                simulated_loading("WIPING")
-                try:
-                    self.ctx.invoke(wipe, file=f, passes=passes)
-                except SystemExit:
-                    pass
+            f = Prompt.ask("File").strip('"\'')
+            simulated_loading("WIPING")
+            try:
+                self.ctx.invoke(wipe, file=f, passes=1)
+            except SystemExit:
+                pass
         elif choice == 2:
-            f = Prompt.ask("File to SHRED").strip('"\'')
-            if Prompt.ask("[bold red]DESTROY FILE FOREVER?[/bold red]", choices=["y", "n"]) == "y":
-                simulated_loading("SHREDDING (DoD 5220.22-M)")
+            f = Prompt.ask("File").strip('"\'')
+            if Prompt.ask("[bold red]DESTROY?[/bold red]", choices=["y", "n"]) == "y":
+                simulated_loading("SHREDDING")
                 if secure_shred(f):
-                    console.print(f"[green]File {f} shredded into oblivion.[/green]")
-                else:
-                    console.print("[red]Shred failed.[/red]")
+                    console.print(f"[green]Shredded {f}[/green]")
         elif choice == 3:
             from cerberus import hash
             f = Prompt.ask("File").strip('"\'')
@@ -180,23 +215,30 @@ class CerberusMenu:
             except SystemExit:
                 pass
         elif choice == 4:
-            img = Prompt.ask("Source Image (.png)").strip('"\'')
+            self.stego_menu()
+            
+        if choice != 0:
+            Prompt.ask("\nPress Enter to continue")
+
+    def stego_menu(self):
+        console.print("1. Hide Data")
+        console.print("2. Extract Data")
+        c = IntPrompt.ask("Select", choices=["1", "2"])
+        if c == 1:
+            img = Prompt.ask("Source PNG").strip('"\'')
             data = Prompt.ask("File to hide").strip('"\'')
-            simulated_loading("INJECTING PAYLOAD")
+            simulated_loading("INJECTING")
             try:
                 out = hide_data_in_image(img, data)
-                console.print(f"[green]Payload hidden in {out}[/green]")
+                console.print(f"[green]Saved to {out}[/green]")
             except Exception as e:
                 console.print(f"[red]Error: {e}[/red]")
-        elif choice == 5:
-            img = Prompt.ask("Stego Image (.png)").strip('"\'')
-            out = Prompt.ask("Output file name")
-            simulated_loading("EXTRACTING PAYLOAD")
+        elif c == 2:
+            img = Prompt.ask("Stego PNG").strip('"\'')
+            out = Prompt.ask("Output file")
+            simulated_loading("EXTRACTING")
             try:
                 extract_data_from_image(img, out)
                 console.print(f"[green]Extracted to {out}[/green]")
             except Exception as e:
                 console.print(f"[red]Error: {e}[/red]")
-        
-        if choice != 0:
-            Prompt.ask("\nPress Enter to continue")
