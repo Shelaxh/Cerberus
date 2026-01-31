@@ -4,3 +4,4 @@ colorama>=0.4.6
 rich>=13.0.0
 pyfiglet>=0.8.post1
 Pillow>=10.0.0
+qrcode>=8.0.0
