@@ -1,4 +1,4 @@
-# CERBERUS v2.1
+# CERBERUS v3.3
 > **The Ultimate Encryption Multitool**
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue?style=for-the-badge&logo=python)
